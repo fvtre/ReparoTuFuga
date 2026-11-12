@@ -28,7 +28,6 @@ const urgencyLevels = [
 
 export function QuoteForm() {
   const [error, setError] = useState("")
-  const [success, setSuccess] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
@@ -85,18 +84,27 @@ export function QuoteForm() {
 
     setIsSubmitting(true)
     setError("")
-    setSuccess(false)
 
     try {
+      let attribution: Record<string, string> = {}
+      try {
+        attribution = JSON.parse(
+          sessionStorage.getItem("rtf_attribution") || "{}",
+        ) as Record<string, string>
+      } catch {
+        sessionStorage.removeItem("rtf_attribution")
+      }
+
       const response = await fetch("/api/quote", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ ...formData, attribution: JSON.parse(sessionStorage.getItem("rtf_attribution") || "{}") }),
+        body: JSON.stringify({ ...formData, attribution }),
+        signal: AbortSignal.timeout(20_000),
       })
 
-      const data = await response.json()
+      const data = await response.json().catch(() => ({}))
       console.log("📩 RESPONSE:", data)
 
       if (!response.ok) {
@@ -125,7 +133,6 @@ export function QuoteForm() {
       }
 
       // ✅ éxito
-      setSuccess(true)
       setIsSubmitted(true)
       track("quote_submitted", { service_type: formData.serviceType, urgency: formData.urgency })
 
@@ -142,7 +149,13 @@ export function QuoteForm() {
 
     } catch (err: unknown) {
       console.error("❌ ERROR:", err)
-      setError(err instanceof Error ? err.message : "Error al enviar la cotización")
+      const message =
+        err instanceof DOMException && err.name === "TimeoutError"
+          ? "El envío tardó demasiado. Intenta nuevamente o contáctanos por WhatsApp."
+          : err instanceof Error
+            ? err.message
+            : "Error al enviar la cotización"
+      setError(message)
       track("quote_form_error", { reason: "submission_failed" })
     } finally {
       setIsSubmitting(false)
@@ -311,6 +324,16 @@ export function QuoteForm() {
                     </>
                   )}
                 </Button>
+
+                {error && (
+                  <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
               </FieldGroup>
             </form>
           </div>
